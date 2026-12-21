@@ -1,5 +1,7 @@
 # Equipment Controller Simulator
 
+[![CI](https://github.com/vishal-sasikumar/equipment-controller-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/vishal-sasikumar/equipment-controller-sim/actions/workflows/ci.yml)
+
 A simulation of a semiconductor-style robot/equipment controller, written in Python.
 It is pure simulation: no physical hardware is used or required.
 
@@ -14,8 +16,9 @@ Working now:
 - `ControllerServer`: a TCP interface for any number of clients, plus an interactive client
 - `FaultInjector`: makes the simulated robot collide, stall or drop commands
 - Structured logs: one JSON object per line
+- Tests and lint checks that run on every push, on Linux and Windows
 
-Still to come: continuous integration and an architecture diagram.
+Still to come: an architecture diagram.
 
 ## Setup
 
