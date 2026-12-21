@@ -161,6 +161,21 @@ The server writes one JSON object per line:
 {"time": "2026-12-21T02:56:46.222434+00:00", "level": "ERROR", "logger": "equipment_controller.controller", "thread": "worker", "message": "command failed", "command_id": 2, "state": "error", "detail": "CollisionError: collision at (50.0, 50.0, 25.0)"}
 ```
 
+## C++ version
+
+`cpp/` contains a C++17 version of the driver interface, the simulated robot and
+the state machine, with the same behaviour and its own GoogleTest tests. It does
+not include the command queue, the TCP interface or fault injection, which exist
+only in Python. The two versions are separate programs.
+
+It needs CMake 3.24 or newer and a C++17 compiler:
+
+```bash
+cmake -S cpp -B build
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
 ## Tests
 
 ```bash
@@ -170,7 +185,8 @@ python -m ruff check .
 
 The unit tests cover each part on its own. The integration tests start the server
 and talk to it over real TCP connections. GitHub Actions runs everything on Linux
-and Windows with Python 3.11, 3.12 and 3.13.
+and Windows with Python 3.11, 3.12 and 3.13, builds and tests the C++ version on
+both, and checks it for data races with ThreadSanitizer.
 
 ## Limitations
 
@@ -179,6 +195,7 @@ and Windows with Python 3.11, 3.12 and 3.13.
 - Faults happen only when they are injected.
 - It uses its own JSON protocol, not an industry standard such as SECS/GEM.
 - The simulated robot is the only driver.
+- The C++ version covers only the driver and state machine.
 
 ## License
 
