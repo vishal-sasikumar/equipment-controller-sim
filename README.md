@@ -6,8 +6,11 @@ A Python controller for a simulated three-axis robot, inspired by the software
 that runs semiconductor equipment. It queues commands, runs them on a worker
 thread, reports telemetry, accepts clients over TCP and recovers from faults.
 
-**This is a pure simulation.** No physical hardware was used, and the robot's
-motion is a simple constant-speed model.
+The robot is simulated, so everything runs on an ordinary computer.
+
+![Animated gantry robot: it homes, moves, pauses, resumes, stops at an injected collision, then recovers and homes again](docs/robot.gif)
+
+*The simulated robot, drawn from the controller's telemetry by `docs/make_robot_gif.py`.*
 
 ## How to run
 
@@ -48,6 +51,13 @@ move 50 50 20
 #2 retrying  moving     (0.0, 0.0, 0.0)  homed  no reply from robot within 0.5 s; retry 1 of 2
 #2 completed idle       (50.0, 50.0, 20.0)  homed
 ```
+
+The client in use:
+
+![Client session: the simulated robot homes, moves, pauses, resumes, hits an injected collision, then recovers and homes again](docs/demo.gif)
+
+*Replay of a real client session at `--speed 100`, made by `docs/make_demo.py`. The
+window frame and colours were added, and the opening help text is left out.*
 
 Server options:
 
