@@ -10,6 +10,7 @@ import pytest
 
 from equipment_controller.__main__ import main
 from equipment_controller.controller import Controller
+from equipment_controller.faults import FaultInjector
 from equipment_controller.server import ControllerServer
 from equipment_controller.simulated_robot import SimulatedRobot
 
@@ -51,10 +52,10 @@ def make_server():
     """Start servers with a given robot, and stop them after the test."""
     running = []
 
-    def make(robot, telemetry_period_s=60):
+    def make(robot, telemetry_period_s=60, faults=None):
         controller = Controller(robot, telemetry_period_s=telemetry_period_s)
         controller.start()
-        server = ControllerServer(controller, port=0)
+        server = ControllerServer(controller, port=0, faults=faults)
         server.start()
         running.append((server, controller))
         return server
@@ -193,6 +194,43 @@ def test_telemetry_is_sent_only_when_requested(make_server, connect):
     assert kinds == ["accepted", "started", "completed"]
 
 
+def test_client_injects_a_fault_and_recovers(make_server, connect):
+    faults = FaultInjector()
+    robot = SimulatedRobot(faults=faults, sleep=lambda seconds: None)
+    client = connect(make_server(robot, faults=faults))
+    client.request("subscribe")
+
+    assert client.request("inject", fault="collision")["ok"]
+    failed = client.wait_for("failed", client.request("home")["id"])
+    assert "collision" in failed["message"]
+    assert failed["status"]["state"] == "error"
+
+    client.wait_for("completed", client.request("recover")["id"])
+    client.wait_for("completed", client.request("home")["id"])
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"fault": "fire"},
+        {"fault": ["drop"]},
+        {"fault": "drop", "count": 0},
+        {"fault": "drop", "count": 101},
+        {"fault": "drop", "count": True},
+        {"fault": "drop", "count": "2"},
+    ],
+)
+def test_bad_fault_requests_are_refused(make_server, connect, fields):
+    client = connect(make_server(fast_robot(), faults=FaultInjector()))
+    assert client.request("inject", **fields)["ok"] is False
+
+
+def test_faults_cannot_be_injected_unless_enabled(make_server, connect):
+    client = connect(make_server(fast_robot()))
+    assert "not enabled" in client.request("inject", fault="drop")["error"]
+
+
 def test_second_subscribe_is_refused(make_server, connect):
     client = connect(make_server(fast_robot()))
     assert client.request("subscribe")["ok"]
@@ -220,6 +258,19 @@ def test_port_already_in_use_is_reported(make_server, capsys):
 
     assert main(["--port", str(port)]) == 1
     assert "cannot listen" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("speed", ["0", "-5", "nan"])
+def test_impossible_speed_is_refused(speed):
+    with pytest.raises(SystemExit) as exc:
+        main([f"--speed={speed}"])
+    assert exc.value.code == 2
+
+
+def test_unusable_log_file_is_refused(tmp_path):
+    with pytest.raises(SystemExit) as exc:
+        main(["--log-file", str(tmp_path / "missing" / "run.log")])
+    assert exc.value.code == 2
 
 
 def test_server_program_accepts_connections(connect):

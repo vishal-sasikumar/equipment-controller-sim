@@ -39,14 +39,18 @@ class RobotDriver(ABC):
     def home(self) -> None:
         """Move to the origin and establish the position reference.
 
-        Raises MotionAbortedError if the robot is stopped.
+        Raises MotionAbortedError if the robot is stopped, or one of the faults
+        listed under ``move_to``.
         """
 
     @abstractmethod
     def move_to(self, target: Position) -> None:
         """Move in a straight line to ``target``.
 
-        Raises NotHomedError, OutOfRangeError or MotionAbortedError.
+        Raises NotHomedError, OutOfRangeError or MotionAbortedError, or one of
+        these faults: MotionTimeoutError, CollisionError or CommandDroppedError.
+        After a CommandDroppedError the robot has not moved, so the caller may
+        try again.
         """
 
     @abstractmethod

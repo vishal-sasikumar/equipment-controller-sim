@@ -9,6 +9,7 @@ notice when they should end. Closing a socket from another thread to wake them
 is not reliable on every operating system.
 """
 
+import logging
 import os
 import queue
 import socket
@@ -19,14 +20,18 @@ from typing import Any, Self
 from equipment_controller.commands import Command, CommandType, Event, EventKind
 from equipment_controller.controller import Controller
 from equipment_controller.errors import EquipmentError, ProtocolError
+from equipment_controller.faults import FaultInjector
 from equipment_controller.protocol import (
     MAX_LINE_BYTES,
     decode,
     encode,
     event_message,
+    read_fault,
     read_target,
     status_fields,
 )
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -41,9 +46,15 @@ class ControllerServer:
     """
 
     def __init__(
-        self, controller: Controller, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT
+        self,
+        controller: Controller,
+        host: str = DEFAULT_HOST,
+        port: int = DEFAULT_PORT,
+        *,
+        faults: FaultInjector | None = None,
     ) -> None:
-        self._tcp = _TCPServer((host, port), controller)
+        """Pass ``faults`` to let clients inject faults into the simulation."""
+        self._tcp = _TCPServer((host, port), controller, faults)
         self._thread = threading.Thread(
             target=self._tcp.serve_forever,
             kwargs={"poll_interval": 0.05},
@@ -80,8 +91,14 @@ class _TCPServer(socketserver.ThreadingTCPServer):
     # On Windows this option would let two servers share one port.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, address: tuple[str, int], controller: Controller) -> None:
+    def __init__(
+        self,
+        address: tuple[str, int],
+        controller: Controller,
+        faults: FaultInjector | None,
+    ) -> None:
         self.controller = controller
+        self.faults = faults
         self.closing = threading.Event()
         super().__init__(address, _ClientHandler)
 
@@ -97,6 +114,8 @@ class _ClientHandler(socketserver.BaseRequestHandler):
         self._done = threading.Event()
         self._events: queue.Queue[Event] | None = None
         self._sender: threading.Thread | None = None
+        self._client = "{}:{}".format(*self.client_address[:2])
+        _log.info("client connected", extra={"client": self._client})
 
     def handle(self) -> None:
         try:
@@ -111,6 +130,7 @@ class _ClientHandler(socketserver.BaseRequestHandler):
             self.server.controller.unsubscribe(self._events)
         if self._sender is not None:
             self._sender.join()
+        _log.info("client disconnected", extra={"client": self._client})
 
     def _should_end(self) -> bool:
         return self._done.is_set() or self.server.closing.is_set()
@@ -156,12 +176,19 @@ class _ClientHandler(socketserver.BaseRequestHandler):
                 return {"cmd": name, "stopped": controller.abort()}
             case "status":
                 return {"cmd": name, "status": status_fields(controller.status())}
+            case "inject":
+                if self.server.faults is None:
+                    raise ProtocolError("fault injection is not enabled")
+                fault, count = read_fault(request)
+                self.server.faults.inject(fault, count)
+                return {"cmd": name, "fault": fault, "count": count}
             case "subscribe":
                 self._subscribe(telemetry=request.get("telemetry") is True)
                 return {"cmd": name}
             case _:
                 raise ProtocolError(
-                    "cmd must be home, move, recover, abort, status or subscribe"
+                    "cmd must be home, move, recover, abort, status, "
+                    "inject or subscribe"
                 )
 
     def _subscribe(self, *, telemetry: bool) -> None:

@@ -19,7 +19,12 @@ def test_move_command():
     assert parse_line("move 1 2.5 3") == {"cmd": "move", "x": 1.0, "y": 2.5, "z": 3.0}
 
 
-@pytest.mark.parametrize("line", ["jump", "move", "move 1 2", "move a b c", "home now"])
+def test_inject_command():
+    assert parse_line("inject drop") == {"cmd": "inject", "fault": "drop", "count": 1}
+    assert parse_line("inject drop 3")["count"] == 3
+
+
+@pytest.mark.parametrize("line", ["inject", "inject drop x", "inject drop 1 2", "jump", "move", "move 1 2", "move a b c", "home now"])
 def test_malformed_commands_are_refused(line):
     with pytest.raises(ValueError):
         parse_line(line)

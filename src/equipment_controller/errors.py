@@ -17,6 +17,18 @@ class MotionAbortedError(EquipmentError):
     """Motion was interrupted, or refused, because the robot was stopped."""
 
 
+class MotionTimeoutError(EquipmentError):
+    """The robot did not reach its target in time."""
+
+
+class CollisionError(EquipmentError):
+    """The robot hit something and halted."""
+
+
+class CommandDroppedError(EquipmentError):
+    """The robot never acknowledged a command, and did not move."""
+
+
 class InvalidTransitionError(EquipmentError):
     """The state machine was asked to make a change that is not allowed."""
 

@@ -5,6 +5,7 @@ the robot never receives two motion commands at once.
 """
 
 import itertools
+import logging
 import queue
 import threading
 import time
@@ -14,13 +15,25 @@ from typing import Self
 from equipment_controller.commands import Command, CommandType, Event, EventKind, Status
 from equipment_controller.driver import RobotDriver
 from equipment_controller.errors import (
+    CommandDroppedError,
     ControllerNotRunningError,
+    EquipmentError,
     InvalidTransitionError,
     NotHomedError,
     OutOfRangeError,
     QueueFullError,
 )
 from equipment_controller.state_machine import State, StateMachine
+
+_log = logging.getLogger(__name__)
+
+LOG_LEVEL = {
+    EventKind.RETRYING: logging.WARNING,
+    EventKind.REJECTED: logging.WARNING,
+    EventKind.ABORTED: logging.WARNING,
+    EventKind.CANCELLED: logging.WARNING,
+    EventKind.FAILED: logging.ERROR,
+}
 
 BUSY_STATE = {
     CommandType.HOME: State.HOMING,
@@ -50,11 +63,13 @@ class Controller:
         *,
         telemetry_period_s: float = 0.2,
         max_queued: int = 100,
+        max_retries: int = 2,
         subscriber_buffer: int = 1000,
     ) -> None:
         self._robot = robot
         self._period = telemetry_period_s
         self._max_queued = max_queued
+        self._max_retries = max_retries
         self._subscriber_buffer = subscriber_buffer
 
         self._jobs: queue.Queue[_Job | None] = queue.Queue()  # None ends the worker
@@ -164,11 +179,9 @@ class Controller:
             self._active = job.id
             self._publish_locked(EventKind.STARTED, job.id)
 
-        error: Exception | None = None
-        try:
-            self._call_driver(job.command)
-        except Exception as exc:  # noqa: BLE001 - a fault must not kill the worker
-            error = exc
+        error = self._run_with_retries(job)
+        if error is not None and not isinstance(error, EquipmentError):
+            _log.error("unexpected driver error", exc_info=error)
 
         with self._lock:
             self._active = None
@@ -188,6 +201,26 @@ class Controller:
                 self._machine.transition_to(State.ERROR)
                 message = f"{type(error).__name__}: {error}"
                 self._publish_locked(EventKind.FAILED, job.id, message)
+
+    def _run_with_retries(self, job: _Job) -> Exception | None:
+        """Run the command and return the error that ended it, if any.
+
+        Only a dropped command is retried, because the robot has not moved.
+        """
+        for attempt in itertools.count(1):
+            try:
+                self._call_driver(job.command)
+                return None
+            except CommandDroppedError as exc:
+                with self._lock:
+                    aborted = job.generation != self._generation
+                    if aborted or attempt > self._max_retries:
+                        return exc
+                    message = f"{exc}; retry {attempt} of {self._max_retries}"
+                    self._publish_locked(EventKind.RETRYING, job.id, message)
+            except Exception as exc:  # noqa: BLE001 - a fault must not kill the worker
+                return exc
+        raise AssertionError("unreachable")
 
     def _call_driver(self, command: Command) -> None:
         if command.type is CommandType.HOME:
@@ -218,6 +251,12 @@ class Controller:
         self, kind: EventKind, command_id: int | None = None, message: str = ""
     ) -> None:
         event = Event(kind, self._status_locked(), time.time(), command_id, message)
+        if kind is not EventKind.TELEMETRY:
+            details = {"command_id": command_id, "state": event.status.state}
+            if message:
+                details["detail"] = message
+            level = LOG_LEVEL.get(kind, logging.INFO)
+            _log.log(level, "command %s", kind, extra=details)
         for events in self._subscribers:
             while True:
                 try:

@@ -16,6 +16,8 @@ HELP = """Commands:
   status        show the current state and position
   abort         stop now and cancel queued commands
   recover       leave the error state
+  inject FAULT [COUNT]
+                make upcoming motions fail: collision, timeout or drop
   help          show this list
   quit          close the client (the robot keeps running)"""
 
@@ -31,6 +33,14 @@ def parse_line(line: str) -> dict[str, Any]:
         except ValueError:
             raise ValueError("X, Y and Z must be numbers") from None
         return {"cmd": "move", "x": x, "y": y, "z": z}
+    if name == "inject":
+        if len(args) not in (1, 2):
+            raise ValueError("usage: inject collision|timeout|drop [COUNT]")
+        try:
+            count = int(args[1]) if len(args) == 2 else 1
+        except ValueError:
+            raise ValueError("COUNT must be a whole number") from None
+        return {"cmd": "inject", "fault": args[0], "count": count}
     if name not in ("home", "status", "abort", "recover"):
         raise ValueError(f"unknown command: {name} (type help for a list)")
     if args:
@@ -49,6 +59,8 @@ def describe(message: dict[str, Any]) -> str | None:
         return _describe(message["status"])
     if message["cmd"] == "abort":
         return "abort sent" if message["stopped"] else "nothing was running"
+    if message["cmd"] == "inject":
+        return f"fault armed: {message['fault']} x{message['count']}"
     return None  # the events already report the other commands
 
 

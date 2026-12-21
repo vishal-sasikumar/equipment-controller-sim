@@ -28,6 +28,7 @@ class Command:
 class EventKind(StrEnum):
     ACCEPTED = "accepted"  # added to the queue
     STARTED = "started"
+    RETRYING = "retrying"  # the robot never got the command; sending it again
     COMPLETED = "completed"
     REJECTED = "rejected"  # not allowed right now; the robot did not move
     ABORTED = "aborted"  # interrupted by an abort while running

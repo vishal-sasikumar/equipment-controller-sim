@@ -6,8 +6,10 @@ from typing import Any
 from equipment_controller.commands import Event, Status
 from equipment_controller.driver import Position
 from equipment_controller.errors import ProtocolError
+from equipment_controller.faults import Fault
 
 MAX_LINE_BYTES = 4096
+MAX_FAULTS_PER_REQUEST = 100
 
 
 def encode(message: dict[str, Any]) -> bytes:
@@ -37,6 +39,19 @@ def read_target(request: dict[str, Any]) -> Position:
         except OverflowError as exc:
             raise ProtocolError(f"{axis} is too large") from exc
     return Position(*values)
+
+
+def read_fault(request: dict[str, Any]) -> tuple[Fault, int]:
+    """Read the fault and count from an inject request. The count defaults to 1."""
+    try:
+        fault = Fault(request.get("fault"))
+    except ValueError:
+        raise ProtocolError(f"fault must be one of: {', '.join(Fault)}") from None
+    count = request.get("count", 1)
+    # type() rather than isinstance(), so that true is not read as 1.
+    if type(count) is not int or not 1 <= count <= MAX_FAULTS_PER_REQUEST:
+        raise ProtocolError(f"count must be from 1 to {MAX_FAULTS_PER_REQUEST}")
+    return fault, count
 
 
 def status_fields(status: Status) -> dict[str, Any]:
