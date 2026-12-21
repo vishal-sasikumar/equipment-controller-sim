@@ -196,7 +196,3 @@ both, and checks it for data races with ThreadSanitizer.
 - It uses its own JSON protocol, not an industry standard such as SECS/GEM.
 - The simulated robot is the only driver.
 - The C++ version covers only the driver and state machine.
-
-## License
-
-MIT
