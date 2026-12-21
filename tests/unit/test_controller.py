@@ -33,6 +33,7 @@ class HeldRobot(RobotDriver):
         self.moving = threading.Event()
         self.release = threading.Event()
         self.before_return = lambda: None
+        self.calls = []
 
     position = property(lambda self: self._position)
     is_homed = property(lambda self: self._homed)
@@ -55,6 +56,12 @@ class HeldRobot(RobotDriver):
 
     def reset(self):
         self._stopped = False
+
+    def pause(self):
+        self.calls.append("pause")
+
+    def resume(self):
+        self.calls.append("resume")
 
 
 def wait_for(events, kind, command_id=None, timeout=5):
@@ -145,6 +152,80 @@ def test_abort_when_idle_does_not_block_later_commands(controller, events):
     assert controller.abort() is False
 
     wait_for(events, EventKind.COMPLETED, controller.submit(HOME))
+
+
+def test_pause_and_resume_a_move(controller, robot, events):
+    command_id = controller.submit(MOVE)
+    assert robot.moving.wait(timeout=5)
+
+    assert controller.pause() is True
+    assert controller.pause() is False  # already paused
+    assert controller.status().state is State.PAUSED
+    assert controller.resume() is True
+    assert controller.resume() is False
+    assert controller.status().state is State.MOVING
+    robot.release.set()
+
+    wait_for(events, EventKind.PAUSED, command_id)
+    wait_for(events, EventKind.RESUMED, command_id)
+    wait_for(events, EventKind.COMPLETED, command_id)
+    assert robot.calls == ["pause", "resume"]
+
+
+def test_pause_just_as_the_move_finishes_holds_the_next_command(
+    controller, robot, events
+):
+    returned = threading.Event()
+
+    def pause_at_the_end():
+        assert controller.pause()
+        returned.set()
+
+    robot.before_return = pause_at_the_end
+    first = controller.submit(MOVE)
+    second = controller.submit(HOME)
+    robot.release.set()
+    assert returned.wait(timeout=5)
+
+    wait_for(events, EventKind.PAUSED, first)
+    with pytest.raises(queue.Empty):
+        events.get(timeout=0.1)  # neither finished nor moved on
+    controller.resume()
+
+    wait_for(events, EventKind.COMPLETED, first)
+    wait_for(events, EventKind.COMPLETED, second)
+
+
+@pytest.mark.parametrize("motion_finished", [True, False])
+def test_abort_while_paused(controller, robot, events, motion_finished):
+    if motion_finished:
+        robot.before_return = controller.pause
+        robot.release.set()
+    command_id = controller.submit(MOVE)
+    assert robot.moving.wait(timeout=5)
+    if not motion_finished:
+        controller.pause()
+    wait_for(events, EventKind.PAUSED, command_id)
+
+    assert controller.abort() is True
+
+    aborted = wait_for(events, EventKind.ABORTED, command_id)
+    assert aborted.status.state is State.ERROR
+
+
+def test_pause_and_resume_when_idle_do_nothing(controller, robot):
+    assert controller.pause() is False
+    assert controller.resume() is False
+    assert robot.calls == []
+
+
+def test_shutdown_while_paused(robot):
+    with Controller(robot, telemetry_period_s=60) as controller:
+        controller.submit(MOVE)
+        assert robot.moving.wait(timeout=5)
+        assert controller.pause()
+
+    assert controller.status().state is State.ERROR
 
 
 def test_commands_are_rejected_in_error_until_recovered(controller, robot, events):

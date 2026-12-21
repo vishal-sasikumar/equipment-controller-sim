@@ -10,14 +10,16 @@ class State(StrEnum):
     IDLE = "idle"
     HOMING = "homing"
     MOVING = "moving"
+    PAUSED = "paused"
     ERROR = "error"
     RECOVERING = "recovering"
 
 
 TRANSITIONS: dict[State, frozenset[State]] = {
     State.IDLE: frozenset({State.HOMING, State.MOVING}),
-    State.HOMING: frozenset({State.IDLE, State.ERROR}),
-    State.MOVING: frozenset({State.IDLE, State.ERROR}),
+    State.HOMING: frozenset({State.IDLE, State.PAUSED, State.ERROR}),
+    State.MOVING: frozenset({State.IDLE, State.PAUSED, State.ERROR}),
+    State.PAUSED: frozenset({State.HOMING, State.MOVING, State.ERROR}),
     State.ERROR: frozenset({State.RECOVERING}),
     State.RECOVERING: frozenset({State.IDLE, State.ERROR}),
 }

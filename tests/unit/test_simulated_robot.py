@@ -121,6 +121,38 @@ def test_stop_interrupts_move_partway(homed, sleep):
     assert not homed.is_homed
 
 
+def test_pause_holds_position_and_resume_reaches_the_target(homed, sleep):
+    seen = {}
+
+    def on_tick(tick):
+        if tick == 3:
+            homed.pause()
+        if tick in (4, 8):
+            seen[tick] = homed.position.x
+        if tick == 8:
+            homed.resume()
+
+    sleep.on_tick = on_tick
+    homed.move_to(Position(50, 0, 0))  # normally 5 ticks
+
+    assert seen == pytest.approx({4: 20, 8: 20})
+    assert homed.position == Position(50, 0, 0)
+    assert homed.is_homed
+    assert sleep.ticks == 10
+
+
+def test_stop_ends_a_pause(homed, sleep):
+    actions = {2: homed.pause, 5: homed.stop}
+    sleep.on_tick = lambda tick: actions.get(tick, lambda: None)()
+
+    with pytest.raises(MotionAbortedError):
+        homed.move_to(Position(50, 0, 0))
+
+    homed.reset()
+    homed.home()  # the pause does not carry over
+    assert homed.is_homed
+
+
 def test_stop_on_last_tick_of_homing_leaves_robot_unhomed(sleep):
     robot = SimulatedRobot(
         speed_mm_s=100.0, tick_s=0.1, start=Position(50, 0, 0), sleep=sleep

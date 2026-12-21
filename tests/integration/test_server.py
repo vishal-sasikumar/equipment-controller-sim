@@ -117,6 +117,23 @@ def test_one_client_aborts_what_another_started(make_server, connect):
     assert second.request("status")["status"]["state"] == "idle"
 
 
+def test_pause_and_resume_from_another_client(make_server, connect):
+    server = make_server(slow_robot())
+    first, second = connect(server), connect(server)
+    first.request("subscribe")
+    command_id = first.request("home")["id"]
+    first.wait_for("started", command_id)
+
+    assert second.request("pause")["paused"] is True
+    paused = second.request("status")["status"]
+    assert paused["state"] == "paused"
+    assert second.request("status")["status"]["position"] == paused["position"]
+    assert second.request("resume")["resumed"] is True
+
+    first.wait_for("resumed", command_id)
+    assert second.request("status")["status"]["state"] == "homing"
+
+
 @pytest.mark.parametrize(
     "line",
     [

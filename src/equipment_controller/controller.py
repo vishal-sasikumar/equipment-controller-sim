@@ -82,7 +82,9 @@ class Controller:
 
         # The lock guards everything below. It is never held during motion.
         self._lock = threading.Lock()
+        self._unpaused = threading.Condition(self._lock)
         self._machine = StateMachine()
+        self._paused_from = State.IDLE
         self._generation = 0
         self._active: int | None = None
         self._running = False
@@ -136,6 +138,32 @@ class Controller:
         with self._lock:
             return self._abort_locked()
 
+    def pause(self) -> bool:
+        """Hold the robot where it is. Queued commands wait.
+
+        Returns False if nothing was homing or moving.
+        """
+        with self._lock:
+            state = self._machine.state
+            if state not in (State.HOMING, State.MOVING):
+                return False
+            self._robot.pause()
+            self._paused_from = state
+            self._machine.transition_to(State.PAUSED)
+            self._publish_locked(EventKind.PAUSED, self._active)
+            return True
+
+    def resume(self) -> bool:
+        """Continue a paused command. Returns False if nothing was paused."""
+        with self._lock:
+            if self._machine.state is not State.PAUSED:
+                return False
+            self._robot.resume()
+            self._machine.transition_to(self._paused_from)
+            self._publish_locked(EventKind.RESUMED, self._active)
+            self._unpaused.notify_all()
+            return True
+
     def status(self) -> Status:
         with self._lock:
             return self._status_locked()
@@ -183,7 +211,15 @@ class Controller:
         if error is not None and not isinstance(error, EquipmentError):
             _log.error("unexpected driver error", exc_info=error)
 
+        refused = isinstance(error, (NotHomedError, OutOfRangeError))
         with self._lock:
+            if error is None or refused:
+                # A pause may arrive just as the command ends. It must still hold
+                # back the next one. Waiting here releases the lock.
+                self._unpaused.wait_for(
+                    lambda: self._machine.state is not State.PAUSED
+                    or job.generation != self._generation
+                )
             self._active = None
             if job.generation != self._generation:
                 # Also covers an abort that arrived just as motion finished.
@@ -192,7 +228,7 @@ class Controller:
             elif error is None:
                 self._machine.transition_to(State.IDLE)
                 self._publish_locked(EventKind.COMPLETED, job.id)
-            elif isinstance(error, (NotHomedError, OutOfRangeError)):
+            elif refused:
                 self._machine.transition_to(State.IDLE)
                 self._publish_locked(EventKind.REJECTED, job.id, str(error))
             else:
@@ -234,6 +270,7 @@ class Controller:
 
     def _abort_locked(self) -> bool:
         self._generation += 1
+        self._unpaused.notify_all()
         if self._active is None:
             return False
         self._robot.stop()

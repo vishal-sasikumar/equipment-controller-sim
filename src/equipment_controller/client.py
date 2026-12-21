@@ -15,6 +15,8 @@ HELP = """Commands:
   move X Y Z    move to a position in mm, for example: move 100 100 50
   status        show the current state and position
   abort         stop now and cancel queued commands
+  pause         hold the robot where it is
+  resume        continue after a pause
   recover       leave the error state
   inject FAULT [COUNT]
                 make upcoming motions fail: collision, timeout or drop
@@ -41,7 +43,7 @@ def parse_line(line: str) -> dict[str, Any]:
         except ValueError:
             raise ValueError("COUNT must be a whole number") from None
         return {"cmd": "inject", "fault": args[0], "count": count}
-    if name not in ("home", "status", "abort", "recover"):
+    if name not in ("home", "status", "abort", "pause", "resume", "recover"):
         raise ValueError(f"unknown command: {name} (type help for a list)")
     if args:
         raise ValueError(f"{name} takes no arguments")
@@ -59,6 +61,10 @@ def describe(message: dict[str, Any]) -> str | None:
         return _describe(message["status"])
     if message["cmd"] == "abort":
         return "abort sent" if message["stopped"] else "nothing was running"
+    if message["cmd"] == "pause" and not message["paused"]:
+        return "nothing was moving"
+    if message["cmd"] == "resume" and not message["resumed"]:
+        return "nothing was paused"
     if message["cmd"] == "inject":
         return f"fault armed: {message['fault']} x{message['count']}"
     return None  # the events already report the other commands

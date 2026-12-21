@@ -21,7 +21,7 @@ class RobotDriver(ABC):
     """Interface for a three-axis robot.
 
     ``home`` and ``move_to`` block until motion ends, and only one of them may
-    run at a time. ``stop``, ``position`` and ``is_homed`` must be safe to use
+    run at a time. ``pause``, ``resume``, ``stop``, ``position`` and ``is_homed`` must be safe to use
     from another thread while motion is in progress.
     """
 
@@ -54,6 +54,14 @@ class RobotDriver(ABC):
         """
 
     @abstractmethod
+    def pause(self) -> None:
+        """Hold position until ``resume`` or ``stop``. Homing is kept."""
+
+    @abstractmethod
+    def resume(self) -> None:
+        """Continue the motion that was paused."""
+
+    @abstractmethod
     def stop(self) -> None:
         """Stop motion and refuse new motion until ``reset`` is called.
 
@@ -62,4 +70,4 @@ class RobotDriver(ABC):
 
     @abstractmethod
     def reset(self) -> None:
-        """Clear a stop. Does not move or home the robot."""
+        """Clear a stop or a pause. Does not move or home the robot."""

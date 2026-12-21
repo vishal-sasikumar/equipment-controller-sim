@@ -15,7 +15,10 @@ class CommandType(StrEnum):
 
 @dataclass(frozen=True)
 class Command:
-    """Work for the robot. Abort is not here because it must skip the queue."""
+    """Work for the robot.
+
+    Abort, pause and resume are not here because they must skip the queue.
+    """
 
     type: CommandType
     target: Position | None = None
@@ -29,6 +32,8 @@ class EventKind(StrEnum):
     ACCEPTED = "accepted"  # added to the queue
     STARTED = "started"
     RETRYING = "retrying"  # the robot never got the command; sending it again
+    PAUSED = "paused"
+    RESUMED = "resumed"
     COMPLETED = "completed"
     REJECTED = "rejected"  # not allowed right now; the robot did not move
     ABORTED = "aborted"  # interrupted by an abort while running

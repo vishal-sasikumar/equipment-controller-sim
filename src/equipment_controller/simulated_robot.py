@@ -49,10 +49,11 @@ class SimulatedRobot(RobotDriver):
         self._arrival_margin = arrival_margin_s
         self._faults = faults or FaultInjector()
         self._sleep = sleep
-        # The lock guards the three fields below, which other threads may use.
+        # The lock guards the four fields below, which other threads may use.
         self._lock = threading.Lock()
         self._position = start
         self._homed = False
+        self._paused = False
         self._stopped = False
 
     @property
@@ -85,13 +86,23 @@ class SimulatedRobot(RobotDriver):
         self._check_in_range(target)
         self._travel(target, self._send_command())
 
+    def pause(self) -> None:
+        with self._lock:
+            self._paused = True
+
+    def resume(self) -> None:
+        with self._lock:
+            self._paused = False
+
     def stop(self) -> None:
         with self._lock:
             self._stopped = True
+            self._paused = False
             self._homed = False
 
     def reset(self) -> None:
         with self._lock:
+            self._paused = False
             self._stopped = False
 
     def _raise_if_stopped(self) -> None:
@@ -119,9 +130,19 @@ class SimulatedRobot(RobotDriver):
         """Let time pass without moving, but still react to a stop."""
         ticks = math.ceil(seconds / self._tick)
         for _ in range(ticks):
-            self._sleep(seconds / ticks)
+            self._tick_once(seconds / ticks)
+
+    def _tick_once(self, seconds: float, moved_to: Position | None = None) -> None:
+        """Let one tick pass, then update the position unless paused or stopped."""
+        self._sleep(seconds)
+        while True:
             with self._lock:
                 self._raise_if_stopped()
+                if not self._paused:
+                    if moved_to is not None:
+                        self._position = moved_to
+                    return
+            self._sleep(self._tick)
 
     def _travel(self, target: Position, fault: Fault | None) -> None:
         start = self.position
@@ -134,18 +155,14 @@ class SimulatedRobot(RobotDriver):
 
         # A faulty motion gets only halfway.
         for i in range(1, (ticks // 2 if fault else ticks) + 1):
-            self._sleep(duration / ticks)
             done = i / ticks
-            with self._lock:
-                self._raise_if_stopped()
-                if i == ticks:
-                    self._position = target  # land exactly, without rounding error
-                else:
-                    self._position = Position(
-                        start.x + (target.x - start.x) * done,
-                        start.y + (target.y - start.y) * done,
-                        start.z + (target.z - start.z) * done,
-                    )
+            point = Position(
+                start.x + (target.x - start.x) * done,
+                start.y + (target.y - start.y) * done,
+                start.z + (target.z - start.z) * done,
+            )
+            # Land exactly on the target, without rounding error.
+            self._tick_once(duration / ticks, target if i == ticks else point)
 
         if fault is Fault.COLLISION:
             self.stop()

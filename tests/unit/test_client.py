@@ -10,7 +10,7 @@ STATUS = {
 }
 
 
-@pytest.mark.parametrize("name", ["home", "status", "abort", "recover"])
+@pytest.mark.parametrize("name", ["home", "status", "abort", "pause", "resume", "recover"])
 def test_simple_commands(name):
     assert parse_line(f"  {name.upper()} ") == {"cmd": name}
 

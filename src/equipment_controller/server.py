@@ -174,6 +174,10 @@ class _ClientHandler(socketserver.BaseRequestHandler):
                 return {"cmd": name, "id": controller.submit(Command(CommandType.RECOVER))}
             case "abort":
                 return {"cmd": name, "stopped": controller.abort()}
+            case "pause":
+                return {"cmd": name, "paused": controller.pause()}
+            case "resume":
+                return {"cmd": name, "resumed": controller.resume()}
             case "status":
                 return {"cmd": name, "status": status_fields(controller.status())}
             case "inject":
@@ -187,8 +191,8 @@ class _ClientHandler(socketserver.BaseRequestHandler):
                 return {"cmd": name}
             case _:
                 raise ProtocolError(
-                    "cmd must be home, move, recover, abort, status, "
-                    "inject or subscribe"
+                    "cmd must be home, move, recover, abort, pause, resume, "
+                    "status, inject or subscribe"
                 )
 
     def _subscribe(self, *, telemetry: bool) -> None:

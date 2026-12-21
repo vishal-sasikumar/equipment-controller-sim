@@ -65,7 +65,7 @@ flowchart LR
     clients["TCP clients"] <-->|"JSON lines"| server["ControllerServer<br/>threads for each client"]
     server -->|"home, move, recover"| commands["Command queue"]
     commands --> worker["Worker thread"]
-    server -->|"abort skips the queue"| robot
+    server -->|"abort, pause and resume<br/>skip the queue"| robot
     worker --> states["StateMachine"]
     worker --> driver["RobotDriver<br/>abstract interface"]
     driver --> robot["SimulatedRobot"]
@@ -87,6 +87,11 @@ stateDiagram-v2
     idle --> moving: move
     homing --> idle: finished
     moving --> idle: finished or refused
+    homing --> paused: pause
+    moving --> paused: pause
+    paused --> homing: resume
+    paused --> moving: resume
+    paused --> error: abort
     homing --> error: fault or abort
     moving --> error: fault or abort
     error --> recovering: recover
@@ -102,6 +107,8 @@ After a fault or an abort the robot has to be homed again before it can move.
   current when it was submitted, and an abort raises that number. The worker
   cancels any command with an old number, even one it had already taken from the
   queue when the abort arrived.
+- **A pause cannot leak into the next command.** If a pause arrives just as a
+  motion ends, the worker waits for a resume or an abort before it moves on.
 - **A stop stays in force until it is reset.** A stop that arrives just before a
   move begins still prevents that move.
 - **Slow readers cannot hold up the robot.** Each subscriber has its own limited
@@ -133,6 +140,8 @@ Each message is one JSON object on its own line.
 | `{"cmd": "move", "x": 100, "y": 100, "z": 50}` | Queue a move, in mm |
 | `{"cmd": "recover"}` | Queue a recovery from the error state |
 | `{"cmd": "abort"}` | Stop now and cancel queued commands |
+| `{"cmd": "pause"}` | Hold the robot where it is |
+| `{"cmd": "resume"}` | Continue after a pause |
 | `{"cmd": "status"}` | Return the current state and position |
 | `{"cmd": "inject", "fault": "drop", "count": 1}` | Make upcoming motions fail |
 | `{"cmd": "subscribe", "telemetry": true}` | Send this client events, with or without telemetry |
