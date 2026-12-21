@@ -2,50 +2,24 @@
 
 [![CI](https://github.com/vishal-sasikumar/equipment-controller-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/vishal-sasikumar/equipment-controller-sim/actions/workflows/ci.yml)
 
-A simulation of a semiconductor-style robot/equipment controller, written in Python.
-It is pure simulation: no physical hardware is used or required.
+A Python controller for a simulated three-axis robot, inspired by the software
+that runs semiconductor equipment. It queues commands, runs them on a worker
+thread, reports telemetry, accepts clients over TCP and recovers from faults.
 
-**Status:** in progress.
+**This is a pure simulation.** No physical hardware was used, and the robot's
+motion is a simple constant-speed model.
 
-Working now:
-
-- `RobotDriver`: an abstract driver interface
-- `SimulatedRobot`: timed straight-line motion, homing, workspace limits and stop
-- `StateMachine`: idle, homing, moving, error and recovering, with checked transitions
-- `Controller`: a command queue, a worker thread, a telemetry thread, abort and clean shutdown
-- `ControllerServer`: a TCP interface for any number of clients, plus an interactive client
-- `FaultInjector`: makes the simulated robot collide, stall or drop commands
-- Structured logs: one JSON object per line
-- Tests and lint checks that run on every push, on Linux and Windows
-
-Still to come: an architecture diagram.
-
-## Setup
+## How to run
 
 Requires Python 3.11 or newer.
 
 ```bash
+git clone https://github.com/vishal-sasikumar/equipment-controller-sim.git
+cd equipment-controller-sim
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 ```
-
-## Check the setup
-
-```bash
-python -m equipment_controller --version
-python -m pytest
-python -m ruff check .
-```
-
-## Try the simulated robot
-
-```bash
-python examples/driver_demo.py       # the robot driver on its own
-python examples/controller_demo.py   # the threaded controller
-```
-
-## Run the server and client
 
 Start the simulated equipment in one terminal:
 
@@ -53,13 +27,27 @@ Start the simulated equipment in one terminal:
 python -m equipment_controller
 ```
 
-Control it from a second one (with the virtual environment active):
+Control it from a second one, with the virtual environment active:
 
 ```bash
 python -m equipment_controller.client
 ```
 
-Type `help` in the client for the list of commands.
+Type `help` in the client for its commands. An example session:
+
+```text
+home
+#1 accepted  idle       (50.0, 50.0, 20.0)  not homed
+#1 started   homing     (50.0, 50.0, 20.0)  not homed
+#1 completed idle       (0.0, 0.0, 0.0)  homed
+inject drop
+fault armed: drop x1
+move 50 50 20
+#2 accepted  idle       (0.0, 0.0, 0.0)  homed
+#2 started   moving     (0.0, 0.0, 0.0)  homed
+#2 retrying  moving     (0.0, 0.0, 0.0)  homed  no reply from robot within 0.5 s; retry 1 of 2
+#2 completed idle       (50.0, 50.0, 20.0)  homed
+```
 
 Server options:
 
@@ -67,10 +55,63 @@ Server options:
 - `--log-file run.log` writes the logs to a file instead of the screen
 - `--port 9000` uses another port (give the client the same option)
 
-The server has no authentication, so by default it accepts connections only from
-the same computer (127.0.0.1, port 8765).
+Two scripts show the inner layers without the network:
+`python examples/driver_demo.py` and `python examples/controller_demo.py`.
 
-### Simulated faults
+## Architecture
+
+```mermaid
+flowchart LR
+    clients["TCP clients"] <-->|"JSON lines"| server["ControllerServer<br/>threads for each client"]
+    server -->|"home, move, recover"| commands["Command queue"]
+    commands --> worker["Worker thread"]
+    server -->|"abort skips the queue"| robot
+    worker --> states["StateMachine"]
+    worker --> driver["RobotDriver<br/>abstract interface"]
+    driver --> robot["SimulatedRobot"]
+    faults["FaultInjector"] --> robot
+    worker --> events["Event queue<br/>for each subscriber"]
+    telemetry["Telemetry thread"] --> events
+    events --> server
+```
+
+The controller depends only on the `RobotDriver` interface, so a driver for a
+real robot could replace `SimulatedRobot` without changing the controller.
+
+### States
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> homing: home
+    idle --> moving: move
+    homing --> idle: finished
+    moving --> idle: finished or refused
+    homing --> error: fault or abort
+    moving --> error: fault or abort
+    error --> recovering: recover
+    recovering --> idle: reset done
+    recovering --> error: fault or abort
+```
+
+After a fault or an abort the robot has to be homed again before it can move.
+
+### Design notes
+
+- **An abort cannot miss a command.** Each command carries the generation number
+  current when it was submitted, and an abort raises that number. The worker
+  cancels any command with an old number, even one it had already taken from the
+  queue when the abort arrived.
+- **A stop stays in force until it is reset.** A stop that arrives just before a
+  move begins still prevents that move.
+- **Slow readers cannot hold up the robot.** Each subscriber has its own limited
+  queue, which drops its oldest events when full. Logs are written by a separate
+  thread.
+- **Client threads poll for shutdown.** An earlier version ended client
+  connections from another thread. That returned at once on Linux but took two
+  minutes on Windows, so each thread now checks every 0.1 s whether to end.
+
+## Simulated faults
 
 Type `inject` and a fault in the client, then send `home` or a `move`:
 
@@ -82,7 +123,7 @@ Type `inject` and a fault in the client, then send `home` or a `move`:
 
 To leave the error state, send `recover` and then `home`.
 
-### Protocol
+## Protocol
 
 Each message is one JSON object on its own line.
 
@@ -99,3 +140,37 @@ Each message is one JSON object on its own line.
 Every request gets a reply such as `{"type": "reply", "ok": true, "cmd": "home", "id": 1}`.
 A reply to a queued command means it was accepted, not finished. Subscribe to see
 when it starts and how it ends.
+
+The server has no authentication, so by default it accepts connections only from
+the same computer (127.0.0.1, port 8765).
+
+## Logs
+
+The server writes one JSON object per line:
+
+```json
+{"time": "2026-12-21T02:56:46.222434+00:00", "level": "ERROR", "logger": "equipment_controller.controller", "thread": "worker", "message": "command failed", "command_id": 2, "state": "error", "detail": "CollisionError: collision at (50.0, 50.0, 25.0)"}
+```
+
+## Tests
+
+```bash
+python -m pytest
+python -m ruff check .
+```
+
+The unit tests cover each part on its own. The integration tests start the server
+and talk to it over real TCP connections. GitHub Actions runs everything on Linux
+and Windows with Python 3.11, 3.12 and 3.13.
+
+## Limitations
+
+- The robot moves in straight lines at constant speed, without acceleration,
+  kinematics or sensors.
+- Faults happen only when they are injected.
+- It uses its own JSON protocol, not an industry standard such as SECS/GEM.
+- The simulated robot is the only driver.
+
+## License
+
+MIT
