@@ -20,6 +20,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+faulthandler_timeout = 30  # show where a test is stuck
 
 [tool.ruff]
 line-length = 100

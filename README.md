@@ -11,8 +11,9 @@ Working now:
 - `SimulatedRobot`: timed straight-line motion, homing, workspace limits and stop
 - `StateMachine`: idle, homing, moving, error and recovering, with checked transitions
 - `Controller`: a command queue, a worker thread, a telemetry thread, abort and clean shutdown
+- `ControllerServer`: a TCP interface for any number of clients, plus an interactive client
 
-Not built yet: TCP interface, fault injection and logging.
+Not built yet: fault injection and logging.
 
 ## Setup
 
@@ -38,3 +39,39 @@ python -m ruff check .
 python examples/driver_demo.py       # the robot driver on its own
 python examples/controller_demo.py   # the threaded controller
 ```
+
+## Run the server and client
+
+Start the simulated equipment in one terminal:
+
+```bash
+python -m equipment_controller
+```
+
+Control it from a second one (with the virtual environment active):
+
+```bash
+python -m equipment_controller.client
+```
+
+Type `help` in the client for the list of commands.
+
+The server has no authentication, so by default it accepts connections only from
+the same computer (127.0.0.1, port 8765).
+
+### Protocol
+
+Each message is one JSON object on its own line.
+
+| Request | What it does |
+| --- | --- |
+| `{"cmd": "home"}` | Queue a move to the origin |
+| `{"cmd": "move", "x": 100, "y": 100, "z": 50}` | Queue a move, in mm |
+| `{"cmd": "recover"}` | Queue a recovery from the error state |
+| `{"cmd": "abort"}` | Stop now and cancel queued commands |
+| `{"cmd": "status"}` | Return the current state and position |
+| `{"cmd": "subscribe", "telemetry": true}` | Send this client events, with or without telemetry |
+
+Every request gets a reply such as `{"type": "reply", "ok": true, "cmd": "home", "id": 1}`.
+A reply to a queued command means it was accepted, not finished. Subscribe to see
+when it starts and how it ends.

@@ -27,3 +27,7 @@ class ControllerNotRunningError(EquipmentError):
 
 class QueueFullError(EquipmentError):
     """Too many commands are already waiting."""
+
+
+class ProtocolError(EquipmentError):
+    """A client sent a message the server cannot understand."""
