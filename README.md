@@ -3,7 +3,15 @@
 A simulation of a semiconductor-style robot/equipment controller, written in Python.
 It is pure simulation: no physical hardware is used or required.
 
-**Status:** project skeleton only. No controller features are implemented yet.
+**Status:** in progress.
+
+Working now:
+
+- `RobotDriver`: an abstract driver interface
+- `SimulatedRobot`: timed straight-line motion, homing, workspace limits and stop
+- `StateMachine`: idle, homing, moving, error and recovering, with checked transitions
+
+Not built yet: command queue, worker threads, TCP interface, fault injection and logging.
 
 ## Setup
 
@@ -21,4 +29,10 @@ python -m pip install -e ".[dev]"
 python -m equipment_controller --version
 python -m pytest
 python -m ruff check .
+```
+
+## Try the simulated robot
+
+```bash
+python examples/driver_demo.py
 ```
