@@ -19,3 +19,11 @@ class MotionAbortedError(EquipmentError):
 
 class InvalidTransitionError(EquipmentError):
     """The state machine was asked to make a change that is not allowed."""
+
+
+class ControllerNotRunningError(EquipmentError):
+    """A command was sent before the controller started or after it shut down."""
+
+
+class QueueFullError(EquipmentError):
+    """Too many commands are already waiting."""

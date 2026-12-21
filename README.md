@@ -10,8 +10,9 @@ Working now:
 - `RobotDriver`: an abstract driver interface
 - `SimulatedRobot`: timed straight-line motion, homing, workspace limits and stop
 - `StateMachine`: idle, homing, moving, error and recovering, with checked transitions
+- `Controller`: a command queue, a worker thread, a telemetry thread, abort and clean shutdown
 
-Not built yet: command queue, worker threads, TCP interface, fault injection and logging.
+Not built yet: TCP interface, fault injection and logging.
 
 ## Setup
 
@@ -34,5 +35,6 @@ python -m ruff check .
 ## Try the simulated robot
 
 ```bash
-python examples/driver_demo.py
+python examples/driver_demo.py       # the robot driver on its own
+python examples/controller_demo.py   # the threaded controller
 ```
