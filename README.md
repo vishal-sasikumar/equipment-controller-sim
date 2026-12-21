@@ -61,11 +61,11 @@ Two scripts show the inner layers without the network:
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TB
     clients["TCP clients"] <-->|"JSON lines"| server["ControllerServer<br/>threads for each client"]
     server -->|"home, move, recover"| commands["Command queue"]
+    server -->|"abort, pause and resume<br/>skip the queue"| driver
     commands --> worker["Worker thread"]
-    server -->|"abort, pause and resume<br/>skip the queue"| robot
     worker --> states["StateMachine"]
     worker --> driver["RobotDriver<br/>abstract interface"]
     driver --> robot["SimulatedRobot"]
