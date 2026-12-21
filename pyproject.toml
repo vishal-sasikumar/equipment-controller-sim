@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "equipment-controller-sim"
+version = "0.1.0"
+description = "Simulated semiconductor-style equipment controller (pure simulation, no hardware)."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Vishal Sasikumar" }]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
